@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Mikro-Test">
-<title>Self-Gotchi Mikrofon-Test</title>
+<title>Self-Gotchi Mikrofon-Test v2</title>
 <style>
   * { box-sizing:border-box; }
   body { margin:0; padding:20px; padding-top:max(20px, env(safe-area-inset-top)); font-family:-apple-system, system-ui, sans-serif; background:#f4f1ec; color:#2b2630; }
@@ -27,7 +27,7 @@
 </head>
 <body>
 <h1>Mikrofon-Test</h1>
-<p class="sub">Self-Gotchi, Technik-Check für dein iPhone</p>
+<p class="sub">Self-Gotchi, Technik-Check für dein iPhone (Version 2: Knopf setzt sich nach Abbruch selbst zurück)</p>
 
 <div class="card" id="status"></div>
 
@@ -80,16 +80,20 @@ if(navigator.permissions && navigator.permissions.query){
 }
 log('Start. Installiert='+standalone+', Spracherkennung='+(!!SR)+', HTTPS='+isSecureContext+', UA='+navigator.userAgent.slice(0,80));
 
-let rec=null, listening=false;
+let rec=null, listening=false, guard=null;
+function resetUi(){ listening=false; clearTimeout(guard); $('btn').classList.remove('rec'); $('btn').textContent='🎤 Sprechen'; }
+function killRec(){ try{ if(rec){ rec.onstart=rec.onresult=rec.onerror=rec.onend=null; rec.abort(); } }catch(e){} rec=null; }
 $('btn').onclick = () => {
   if(!SR){ $('out').textContent='Dieser Browser hat keine Spracherkennung.'; log('FEHLER: keine SpeechRecognition'); return; }
-  if(listening){ rec.stop(); return; }
+  if(listening){ log('Stopp per Knopf'); try{ rec.stop(); }catch(e){} guard=setTimeout(()=>{ log('Kein Ende-Signal von iOS, setze zurück'); killRec(); resetUi(); }, 1500); return; }
+  killRec();
   rec = new SR(); rec.lang='de-DE'; rec.interimResults=true; rec.continuous=false;
-  rec.onstart = ()=>{ listening=true; $('btn').classList.add('rec'); $('btn').textContent='⏹ Ich höre zu …'; log('Start'); };
+  rec.onstart = ()=>{ listening=true; clearTimeout(guard); $('btn').classList.add('rec'); $('btn').textContent='⏹ Ich höre zu …'; log('Start'); };
   rec.onresult = e => { let t=''; for(const r of e.results) t+=r[0].transcript; $('out').textContent=t; if(e.results[e.results.length-1].isFinal) log('Ergebnis: '+t); };
-  rec.onerror = e => { log('FEHLER: '+e.error); $('out').textContent='Fehler: '+e.error; };
-  rec.onend = ()=>{ listening=false; $('btn').classList.remove('rec'); $('btn').textContent='🎤 Sprechen'; log('Ende'); };
-  try { rec.start(); } catch(e){ log('FEHLER beim Start: '+e.message); }
+  rec.onerror = e => { log('FEHLER: '+e.error); $('out').textContent='Fehler: '+e.error+' (nochmal drücken)'; killRec(); resetUi(); };
+  rec.onend = ()=>{ log('Ende'); resetUi(); };
+  try { rec.start(); guard=setTimeout(()=>{ if(!listening){ log('Start ohne onstart-Signal nach 4 s, setze zurück'); killRec(); resetUi(); } }, 4000); }
+  catch(e){ log('FEHLER beim Start: '+e.message); killRec(); resetUi(); }
 };
 $('clear').onclick = ()=>{ localStorage.clear(); log('Speicher geleert, bitte Seite neu laden'); };
 </script>
