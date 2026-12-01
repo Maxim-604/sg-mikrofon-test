@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mikro-Test">
+<title>Self-Gotchi Mikrofon-Test</title>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; padding:20px; padding-top:max(20px, env(safe-area-inset-top)); font-family:-apple-system, system-ui, sans-serif; background:#f4f1ec; color:#2b2630; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  p.sub { margin:0 0 16px; color:#5b5463; }
+  .card { background:#fff; border-radius:14px; padding:14px 16px; margin-bottom:14px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  .row { display:flex; justify-content:space-between; gap:10px; padding:5px 0; border-bottom:1px solid #eee; font-size:15px; }
+  .row:last-child { border:0; }
+  .ok { color:#1a7f37; font-weight:600; } .bad { color:#b3261e; font-weight:600; } .mid { color:#9a6700; font-weight:600; }
+  button { width:100%; font-size:20px; padding:18px; border:0; border-radius:14px; background:#3b6ea5; color:#fff; font-weight:600; }
+  button.rec { background:#b3261e; }
+  button.alt { background:#e6e1d8; color:#2b2630; font-size:16px; padding:12px; margin-top:8px; }
+  #out { font-size:20px; min-height:56px; padding:10px; background:#faf8f4; border-radius:10px; margin-top:10px; }
+  #log { font:12px/1.5 ui-monospace, Menlo, monospace; white-space:pre-wrap; max-height:220px; overflow:auto; color:#444; }
+  label { font-size:14px; color:#5b5463; }
+  ol { margin:6px 0 0 20px; padding:0; line-height:1.6; font-size:15px; }
+</style>
+</head>
+<body>
+<h1>Mikrofon-Test</h1>
+<p class="sub">Self-Gotchi, Technik-Check für dein iPhone</p>
+
+<div class="card" id="status"></div>
+
+<div class="card">
+  <button id="btn">🎤 Sprechen</button>
+  <div id="out">Sag zum Beispiel: „Hey, ich war heute im Gym.“</div>
+  <button class="alt" id="clear">Verlauf zurücksetzen</button>
+</div>
+
+<div class="card">
+  <strong>Testablauf</strong>
+  <ol>
+    <li>Im Safari-Browser (normaler Tab): Knopf drücken, Mikrofon erlauben, deutschen Satz sprechen. Klappt es?</li>
+    <li>Teilen-Symbol, „Zum Home-Bildschirm“, die App von dort öffnen. Oben muss „Installiert: ja“ stehen.</li>
+    <li>Wieder sprechen. Klappt es? Wird das Mikrofon erneut abgefragt?</li>
+    <li>App ganz schließen (nach oben wischen), neu öffnen, wieder sprechen.</li>
+    <li>Handy neu starten, App öffnen, wieder sprechen.</li>
+    <li>Nach 1-2 Tagen noch einmal öffnen. Ist „Gespeichert seit“ noch da?</li>
+  </ol>
+</div>
+
+<div class="card"><strong>Protokoll</strong><div id="log"></div></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const logEl = $('log');
+function log(msg){ const t=new Date().toLocaleTimeString('de-DE'); logEl.textContent = t+'  '+msg+'\n'+logEl.textContent; }
+
+// Speicher-Test: überlebt der Zeitstempel?
+let since = localStorage.getItem('sg_since');
+if(!since){ since = new Date().toLocaleString('de-DE'); localStorage.setItem('sg_since', since); }
+let opens = +(localStorage.getItem('sg_opens')||0)+1; localStorage.setItem('sg_opens', opens);
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const standalone = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+
+function row(k,v,c){ return '<div class="row"><span>'+k+'</span><span class="'+(c||'')+'">'+v+'</span></div>'; }
+function renderStatus(perm){
+  $('status').innerHTML =
+    row('Installiert (Home-Bildschirm)', standalone?'ja':'nein (Browser-Tab)', standalone?'ok':'mid') +
+    row('Spracherkennung vorhanden', SR?'ja':'NEIN', SR?'ok':'bad') +
+    row('Sichere Verbindung (HTTPS)', isSecureContext?'ja':'NEIN', isSecureContext?'ok':'bad') +
+    row('Mikrofon-Erlaubnis', perm||'unbekannt', perm==='granted'?'ok':(perm==='denied'?'bad':'mid')) +
+    row('Gespeichert seit', since, 'ok') +
+    row('Geöffnet (Anzahl)', opens, '');
+}
+renderStatus();
+if(navigator.permissions && navigator.permissions.query){
+  navigator.permissions.query({name:'microphone'}).then(p=>{ renderStatus(p.state); p.onchange=()=>renderStatus(p.state); }).catch(()=>{});
+}
+log('Start. Installiert='+standalone+', Spracherkennung='+(!!SR)+', HTTPS='+isSecureContext+', UA='+navigator.userAgent.slice(0,80));
+
+let rec=null, listening=false;
+$('btn').onclick = () => {
+  if(!SR){ $('out').textContent='Dieser Browser hat keine Spracherkennung.'; log('FEHLER: keine SpeechRecognition'); return; }
+  if(listening){ rec.stop(); return; }
+  rec = new SR(); rec.lang='de-DE'; rec.interimResults=true; rec.continuous=false;
+  rec.onstart = ()=>{ listening=true; $('btn').classList.add('rec'); $('btn').textContent='⏹ Ich höre zu …'; log('Start'); };
+  rec.onresult = e => { let t=''; for(const r of e.results) t+=r[0].transcript; $('out').textContent=t; if(e.results[e.results.length-1].isFinal) log('Ergebnis: '+t); };
+  rec.onerror = e => { log('FEHLER: '+e.error); $('out').textContent='Fehler: '+e.error; };
+  rec.onend = ()=>{ listening=false; $('btn').classList.remove('rec'); $('btn').textContent='🎤 Sprechen'; log('Ende'); };
+  try { rec.start(); } catch(e){ log('FEHLER beim Start: '+e.message); }
+};
+$('clear').onclick = ()=>{ localStorage.clear(); log('Speicher geleert, bitte Seite neu laden'); };
+</script>
+</body>
+</html>
